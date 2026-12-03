@@ -192,3 +192,7 @@ Example, Liked Songs' first page:
     track	spotify:track:4uLU6hMCjMI75M1A2tKUQC	Never Gonna Give You Up	Rick Astley	spotify:user:alice:collection	0
 
 Saved collection operations extend these existing operations through advertised capabilities; see [downloads.md](downloads.md#protocol).
+
+### Wallpaper handoff
+
+Firmware advertising `wallpaperjump` in `/tmp/q2-addon.caps` accepts ordinary exit status 42 from the active full-screen `ambient` card app. After restoring input/audio, it starts the installed `wallpapers` game through the normal card-app launcher; if absent, it opens the native App Store. No arbitrary target or shell command is accepted. Other games' status 42 is an ordinary exit.

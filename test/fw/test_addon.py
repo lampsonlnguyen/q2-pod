@@ -1203,7 +1203,7 @@ def test_more_apps_than_slots(fw):
 def test_the_features_are_published_at_every_scan(fw):
     world = card(fw)
     scan(fw)
-    assert world.written[b'/tmp/q2-addon.caps.tmp'] == b'playlist progress pages library goto sleep game audio sections art window urls sort field more fav now fieldtext wake audio2 dim gameview eq screen volume wifi network bar switch playkept playing takeover player input needs bt seen secrets places\n'
+    assert world.written[b'/tmp/q2-addon.caps.tmp'] == b'playlist progress pages library goto sleep game audio sections art window urls sort field more fav now fieldtext wake audio2 dim gameview eq screen volume wifi network bar switch playkept playing takeover player input needs bt seen secrets places wallpaperjump\n'
     assert world.of('rename') == [(b'/tmp/q2-addon.caps.tmp', b'/tmp/q2-addon.caps')]
 
 
@@ -8865,3 +8865,21 @@ def test_a_theme_icon_alone_is_taken_too(fw, settings_read):
     card(fw, vpn=(b'name=Tunnel\nrow=network\n', ('icon.png', 'icon-40-minimal.png')))
     assert fw.fn('addon_network', C.c_int)() == 1
     assert fw.fn('addon_network_icon', C.c_char_p, C.c_int)(0) == b'file:///mnt/mmc/.vpn/icon-40-minimal.png'
+
+def test_ambient_wallpaper_handoff_after_exit(fw):
+    g = CardGame(fw, ambient=b'name=Ambient\ngame=1\n', wallpapers=b'name=Wallpapers\ngame=1\ngameview=1\n')
+    assert g.start(0) == 1
+    g.status = 42 << 8
+    g.exited = True
+    g.poll()
+    assert g.on() == g.PID
+    g.key(KEY_DOWN, CENTRE)
+    assert g.sent[-1] == (b'/tmp/q2-wallpapers.input.sock', b'k d 218')
+
+def test_other_game_cannot_request_wallpaper_handoff(fw):
+    g = CardGame(fw, snake=b'name=Snake\ngame=1\n', wallpapers=b'name=Wallpapers\ngame=1\n')
+    assert g.start(0) == 1
+    g.status = 42 << 8
+    g.exited = True
+    g.poll()
+    assert not g.on()

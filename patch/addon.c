@@ -115,7 +115,7 @@
 #define ADDON_CAPS                                                                                 \
     "playlist progress pages library goto sleep game audio sections art window urls sort field "   \
     "more fav now fieldtext wake audio2 dim gameview eq screen volume wifi network bar switch "    \
-    "playkept playing takeover player input needs bt seen secrets places"
+    "playkept playing takeover player input needs bt seen secrets places wallpaperjump"
 #define ADDON_SECTIONS 8  /* sections an app's first page may have */
 #define SWIPE_CLAIM_PX 24 /* a sideways move this far, twice as far as up or down, is a swipe's */
 #define SWIPE_PX 60       /* and this far at the lift, more than up or down, changes section */
@@ -1487,12 +1487,26 @@ static void game_volume(int due) {
 
 static void screen_back(int slot);
 
+/* Ambient exit 42 requests a handoff only after the current child is reaped. */
+extern int shelf_open(void *ctx, event_t *event);
+static void game_wallpaper_jump(void) {
+    addon_scan();
+    app_t *a = found("wallpapers");
+    if (a && a->present && a->game && !a->takeover && !access(a->bin, 0)) {
+        int eat = gm.eat;
+        if (game_start(a, 0, 0)) gm.eat |= eat;
+        return;
+    }
+    shelf_open(0, 0);
+}
+
 /* every UI loop pass: the wheel's travel, the screen held in front, standby held, the idle quit,
  * its end */
 static void game_poll(void) {
     int status = 0;
     if (!gm.pid) return;
     if (waitpid(gm.pid, &status, 1)) { /* WNOHANG: it has ended */
+        int wallpaper_jump = status == (42 << 8) && !strcmp(gm.id, "ambient") && !gm.term;
         close(gm.sock);
         /* a jack or USB change meanwhile ran stock's player_save_start(1): its start failed
          * (ringnav_start_player) but its pause stuck on nothing, so Play would do nothing */
@@ -1515,6 +1529,7 @@ static void game_poll(void) {
         widget_invalidate_force(window_manager(), 0);
         if (gm.screen) screen_back(gm.screen - 1);
         if (status == 127 << 8) toast(tr("It couldn't start")); /* the child's execl failed */
+        if (wallpaper_jump) game_wallpaper_jump();
         return;
     }
     unsigned now = (unsigned)time_now_ms();
