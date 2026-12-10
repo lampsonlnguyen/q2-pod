@@ -117,7 +117,7 @@
 #define ADDON_CAPS                                                                                 \
     "playlist progress pages library goto sleep game audio sections art window urls sort field "   \
     "more fav now fieldtext wake audio2 dim gameview eq screen volume wifi network bar switch "    \
-    "playkept playing takeover player input needs bt seen secrets places wifiplay"
+    "playkept playing takeover player input needs bt seen secrets places wifiplay gamewifi"
 #define ADDON_SECTIONS 8  /* sections an app's first page may have */
 #define SWIPE_CLAIM_PX 24 /* a sideways move this far, twice as far as up or down, is a swipe's */
 #define SWIPE_PX 60       /* and this far at the lift, more than up or down, changes section */
@@ -1166,6 +1166,7 @@ static struct {
     int back, seek;      /* what played before the take, and where (mclGetPlayTime) */
     int dim;             /* .dim acted on */
     unsigned polled;     /* when game_files last looked */
+    unsigned wifi_at;    /* start of a bounded game Wi-Fi hold */
     char id[APP_ID];
     int view;   /* gameview=1 */
     int down;   /* GAME_ bits held */
@@ -1216,6 +1217,24 @@ static void game_unlink(const char *ext) {
     char f[32];
     game_file(f, ext);
     unlink(f);
+}
+
+/* Only the currently running game can hold the Smart Wi-Fi radio. The
+ * marker is cleared on launch/exit; a terminated game never holds it. */
+int addon_game_wifi(void) {
+    if (!gm.pid || gm.term) return 0;
+    char f[32], raw[24], expected[24];
+    game_file(f, "wifi");
+    unsigned n = state_read(f, raw, sizeof raw);
+    while (n && (raw[n] == '\n' || raw[n] == '\r')) raw[n--] = 0;
+    tk_snprintf(expected, sizeof expected, "%d", gm.pid);
+    if (strcmp(raw + 1, expected)) {
+        gm.wifi_at = 0;
+        return 0;
+    }
+    unsigned now = time_now_ms();
+    if (!gm.wifi_at) gm.wifi_at = now | 1;
+    return (int)(now - gm.wifi_at) < 30 * 60 * 1000;
 }
 
 /* The game in front again: Now Playing closed if it is on top (a cancel, the game's end). */
@@ -1354,6 +1373,7 @@ static int game_start(app_t *a, const char *uri, const char *ctx) {
     tk_snprintf(gm.id, sizeof gm.id, "%s", a->id);
     game_unlink("dim"); /* an earlier run's */
     game_unlink("volume");
+    game_unlink("wifi");
     if (a->audio == 2) game_unlink("audio");
     if (a->view) game_unlink("view"), game_unlink("quit");
     /* the sound is its: hciplayer off the PCM, the jack readied */
@@ -1386,6 +1406,7 @@ static int game_start(app_t *a, const char *uri, const char *ctx) {
     gm.audio = a->audio == 1;
     gm.swap = a->audio == 2;
     gm.back = gm.dim = 0;
+    gm.wifi_at = 0;
     gm.view = a->view;
     gm.native = gm.down = gm.stock = 0;
     gm.screen = uri ? (int)(a - ap.a) + 1 : 0;
@@ -1517,6 +1538,7 @@ static void game_poll(void) {
         if (gm.dim && g_backlight_status) toolSetBackLight(g_lightness + 1);
         if (gm.dim) game_unlink("dim");
         game_unlink("volume");
+        game_unlink("wifi");
         wheel_raw = 0;
         /* a finger down since before the end: its moves are stock's now, whose pull-down
          * (on_wm_tsmove_fun) asks for no press and goes by the last one it saw, not the game's.
@@ -1556,6 +1578,10 @@ static void game_poll(void) {
     reset_poweroptions_timer(1, !gm.native, !gm.native);
     if (gm.audio) { /* the DAC kept on, as radio_poll; the idle quit is the game's own */
         if (I(g_dacoff_time, 0) > 0) I(g_dacoff_time, 0) = 0;
+        return;
+    }
+    if (addon_game_wifi()) {
+        gm.seen = time_now_ms();
         return;
     }
     if (gm.native || time_now_ms() - gm.seen < GAME_IDLE_MS) return;
