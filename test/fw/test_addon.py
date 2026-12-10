@@ -1251,7 +1251,7 @@ def test_more_apps_than_slots(fw):
 def test_the_features_are_published_at_every_scan(fw):
     world = card(fw)
     scan(fw)
-    assert world.written[b'/tmp/q2-addon.caps.tmp'] == b'playlist progress pages library goto sleep game audio sections art window urls sort field more fav now fieldtext wake audio2 dim gameview eq screen volume wifi network bar switch playkept playing takeover player input needs bt seen secrets places wifiplay\n'
+    assert world.written[b'/tmp/q2-addon.caps.tmp'] == b'playlist progress pages library goto sleep game audio sections art window urls sort field more fav now fieldtext wake audio2 dim gameview eq screen volume wifi network bar switch playkept playing takeover player input needs bt seen secrets places wifiplay gamewifi\n'
     assert world.of('rename') == [(b'/tmp/q2-addon.caps.tmp', b'/tmp/q2-addon.caps')]
 
 
@@ -3891,6 +3891,45 @@ def ended_and_started_again(g):
     g.poll()
     g.exited = False
     assert g.on() == 0 and g.start() == 1
+
+
+def test_game_wifi_hold_is_pid_bound_and_cleared_at_launch_and_exit(fw):
+    g = CardGame(fw)
+    path = b'/tmp/q2-snake.wifi'
+    needs = fw.fn('addon_game_wifi', C.c_int)
+    g.world.files[path] = b'4242\n'
+    assert not needs()
+    assert g.start() == 1 and path not in g.world.files
+    assert not needs()
+    g.world.files[path] = b'4241\n'
+    assert not needs()
+    g.world.files[path] = b'4242\r\n'
+    assert needs()
+    gm = fw.var('addon__gm', Game)
+    gm.term = 1
+    assert not needs()
+    gm.term = 0
+    del g.world.files[path]
+    assert not needs() and gm.wifi_at == 0
+    g.world.files[path] = b'4242\n'
+    assert needs()
+    g.world.ms += 30 * 60 * 1000 + 1
+    assert not needs()
+    g.exited = True
+    g.poll()
+    assert path not in g.world.files and not needs()
+
+
+def test_active_game_wifi_prevents_idle_quit_until_release(fw):
+    g = CardGame(fw)
+    assert g.start() == 1
+    path = b'/tmp/q2-snake.wifi'
+    g.world.files[path] = b'4242\n'
+    g.poll(120001)
+    assert not g.kills()
+    del g.world.files[path]
+    g.poll(120001)
+    assert g.kills()
 
 
 def test_a_game_ended_dimmed_leaves_the_next_run_s_panel_alone(fw):

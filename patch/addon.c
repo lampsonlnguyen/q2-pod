@@ -1228,7 +1228,10 @@ int addon_game_wifi(void) {
     unsigned n = state_read(f, raw, sizeof raw);
     while (n && (raw[n] == '\n' || raw[n] == '\r')) raw[n--] = 0;
     tk_snprintf(expected, sizeof expected, "%d", gm.pid);
-    if (strcmp(raw + 1, expected)) { gm.wifi_at = 0; return 0; }
+    if (strcmp(raw + 1, expected)) {
+        gm.wifi_at = 0;
+        return 0;
+    }
     unsigned now = time_now_ms();
     if (!gm.wifi_at) gm.wifi_at = now | 1;
     return (int)(now - gm.wifi_at) < 30 * 60 * 1000;
@@ -1577,7 +1580,10 @@ static void game_poll(void) {
         if (I(g_dacoff_time, 0) > 0) I(g_dacoff_time, 0) = 0;
         return;
     }
-    if (addon_game_wifi()) { gm.seen = time_now_ms(); return; }
+    if (addon_game_wifi()) {
+        gm.seen = time_now_ms();
+        return;
+    }
     if (gm.native || time_now_ms() - gm.seen < GAME_IDLE_MS) return;
     /* an app's input demo can't see (a controller it reads): SEEN_FILE touched under
      * GAME_IDLE_MS ago, by the clock (o32 stat, st_mtime word 16), counts as input; one stat each
