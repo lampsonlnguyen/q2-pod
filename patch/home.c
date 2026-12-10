@@ -95,15 +95,21 @@ int ringnav_localmusic(widget_t *win, void *ctx) {
     if (pod_value(POD_HIDE_HIRES)) widget_set_visible(stock[L_HIRES], 0, 0); /* kept, as My Fav */
     widget_restack(stock[L_HIRES], n++);
     widget_restack(library_row(view, "local_longsongs", long_songs, 0, tr("Long Songs"), 1), n++);
-    /* Podcasts, Audiobooks and Photos, each only with its folder. */
+    /* Podcasts and Audiobooks need their folders. The replacement Photos scans the whole card. */
     static const char *const icons[] = { "local_podcasts", "local_audiobooks", "local_photos" };
     char path[sizeof st.media_root];
-    for (int k = 0; k < PHOTOS; k++)
-        if (media_find(k + 1, path))
+    int libs = addon_libs(); /* the card read once, including the replacement Photos */
+    for (int k = 0; k < PHOTOS; k++) {
+        if (k + 1 == PHOTOS) {
+            widget_t *photos = library_row(view, icons[k], media_click, (void *)(long)(k + 1), tr(MEDIA[k]), 1);
+            widget_set_name(photos, "library_photos");
+            widget_set_visible(photos, addon_photos_ready() || media_find(PHOTOS, path), 0);
+            widget_restack(photos, n++);
+        } else if (media_find(k + 1, path))
             widget_restack(
                 library_row(view, icons[k], media_click, (void *)(long)(k + 1), tr(MEDIA[k]), 1),
                 n++);
-    int libs = addon_libs(); /* the card read once, for Apps' and Games' rows */
+    }
     if (!pod_value(POD_HIDE_APPS)) {
         widget_t *apps = library_row(view, "local_apps", addon_apps, 0, tr("Apps"), 1);
         widget_set_name(apps, "library_apps");

@@ -680,6 +680,7 @@ int addon_goto(const char *path, const char *title, int album); /* Go to on a ca
 int addon_goes(const char *path);      /* addon.c: Go to on path opens a page */
 int addon_scrobbles(const char *path); /* addon.c: not when path's app says scrobble=0 */
 int addon_more(void); /* addon.c: Now Playing's ⋯ opens the playing queue's app's page */
+int addon_photos_ready(void), addon_photos_open(void); /* first-party Photos service */
 void addon_open_id(const char *id); /* a card app's page by its id, hidden or not */
 /* airplay.c: the q2-airplay app's side (docs/internals.md#airplay-sender) */
 void airplay_poll(void);

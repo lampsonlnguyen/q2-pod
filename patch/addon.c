@@ -292,6 +292,11 @@ static void slots_read(void) {
         unsigned k = strlen(a->more);
         if (k && a->more[k - 1] == '\r') a->more[k - 1] = 0; /* a Windows editor's line end */
         a->present = !access(a->bin, 0);
+        /* The upgraded Photos service replaces the Library's built-in Photos route, not the
+         * reserved .photos cache. Old game-mode or incomplete installs remain ordinary apps. */
+        if (a->present && !strcmp(a->id, "qphotos") && !a->game &&
+            number(raw, "nativephotos") == 1 && !access(CARD "/.qphotos/run", 0))
+            a->hidden = 1;
         /* the row's size first (40 px, a Network row's 52), the other scaled to fit on Streaming
          * (row_layout.c set_child; a Network row draws it 1:1, so one over 52 px shows its middle),
          * else stream_app (one over ART_MAX px either way, or whose size can't be read, counts as
@@ -3090,11 +3095,16 @@ int addon_apps_sync(void *win, event_t *event) {
     if (!win) apps_stale = 1, win = window_manager_get_top_window(window_manager());
     widget_t *row = win ? widget_lookup(win, "library_apps", 1) : (void *)0;
     widget_t *games = win ? widget_lookup(win, "library_games", 1) : (void *)0;
-    if (!row && !games && (!win || win != la.page)) return 0;
+    widget_t *photos = win ? widget_lookup(win, "library_photos", 1) : (void *)0;
+    if (!row && !games && !photos && (!win || win != la.page)) return 0;
     int n = apps_stale ? addon_libs() : ap.cnt[ROW_LIBRARY]; /* a scan counts every row */
     apps_stale = 0;
     if (row) list_row_show(row, n > 0);
     if (games) list_row_show(games, ap.cnt[ROW_GAMES] > 0);
+    if (photos) {
+        char root[sizeof st.media_root];
+        list_row_show(photos, addon_photos_ready() || media_find(PHOTOS, root));
+    }
     if (win == la.page) apps_rows(n);
     return 0;
 }
@@ -3107,6 +3117,19 @@ int addon_network_open(void *ctx, event_t *event) {
 
 /* The page of the app with this id, hidden or not, found on the card again first, over any app's
  * page left open under Now Playing, as addon_more's. */
+/* The Photos service is deliberately hidden from Apps only when the replacement is complete. */
+int addon_photos_ready(void) {
+    app_t *a = found("qphotos");
+    return a && a->present && a->hidden && !a->game && !access(CARD "/.qphotos/run", 0);
+}
+
+int addon_photos_open(void) {
+    addon_scan();
+    if (!addon_photos_ready()) return 0;
+    addon_open_id("qphotos");
+    return 1;
+}
+
 void addon_open_id(const char *id) {
     addon_scan();
     app_t *a = found(id);

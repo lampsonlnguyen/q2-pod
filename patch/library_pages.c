@@ -610,6 +610,7 @@ int media_find(int kind, char *path) {
 int media_click(void *ctx, event_t *event) {
     int kind = (int)(long)ctx;
     char root[sizeof st.media_root], t[128];
+    if (kind == PHOTOS && addon_photos_open()) return 0;
     if (!media_find(kind, root)) {
         /* NOLINTNEXTLINE(clang-analyzer-security.ArrayBound): every caller's kind is a MEDIA's */
         tk_snprintf(t, sizeof t, tr("No %s folder on the card"), MEDIA[kind - 1]);
