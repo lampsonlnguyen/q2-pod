@@ -630,7 +630,7 @@ void addon_forget(const char *dir), addon_quit(const char *dir);
  * it runs or opened), whether it is in front (addon_game_front: not behind Now Playing), whether
  * chord_gate leaves Centre to it (addon_game_keys), and ringnav_input's events for it */
 int addon_games(void), addon_game_start(int k);
-int addon_game_front(void), addon_game_keys(void);
+int addon_game_front(void), addon_game_keys(void), addon_game_wifi(void);
 int addon_game_audio(
     void); /* a card game with audio=1 runs: the sound and the media keys are its */
 int addon_open_app(const char *id); /* Home's Shortcut: the app with this id pressed, -1 none */
