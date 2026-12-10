@@ -1166,6 +1166,7 @@ static struct {
     int back, seek;      /* what played before the take, and where (mclGetPlayTime) */
     int dim;             /* .dim acted on */
     unsigned polled;     /* when game_files last looked */
+    unsigned wifi_at;    /* start of a bounded game Wi-Fi hold */
     char id[APP_ID];
     int view;   /* gameview=1 */
     int down;   /* GAME_ bits held */
@@ -1227,7 +1228,10 @@ int addon_game_wifi(void) {
     unsigned n = state_read(f, raw, sizeof raw);
     while (n && (raw[n] == '\n' || raw[n] == '\r')) raw[n--] = 0;
     tk_snprintf(expected, sizeof expected, "%d", gm.pid);
-    return !strcmp(raw + 1, expected);
+    if (strcmp(raw + 1, expected)) { gm.wifi_at = 0; return 0; }
+    unsigned now = time_now_ms();
+    if (!gm.wifi_at) gm.wifi_at = now | 1;
+    return (int)(now - gm.wifi_at) < 30 * 60 * 1000;
 }
 
 /* The game in front again: Now Playing closed if it is on top (a cancel, the game's end). */
@@ -1399,6 +1403,7 @@ static int game_start(app_t *a, const char *uri, const char *ctx) {
     gm.audio = a->audio == 1;
     gm.swap = a->audio == 2;
     gm.back = gm.dim = 0;
+    gm.wifi_at = 0;
     gm.view = a->view;
     gm.native = gm.down = gm.stock = 0;
     gm.screen = uri ? (int)(a - ap.a) + 1 : 0;
@@ -1572,6 +1577,7 @@ static void game_poll(void) {
         if (I(g_dacoff_time, 0) > 0) I(g_dacoff_time, 0) = 0;
         return;
     }
+    if (addon_game_wifi()) { gm.seen = time_now_ms(); return; }
     if (gm.native || time_now_ms() - gm.seen < GAME_IDLE_MS) return;
     /* an app's input demo can't see (a controller it reads): SEEN_FILE touched under
      * GAME_IDLE_MS ago, by the clock (o32 stat, st_mtime word 16), counts as input; one stat each
