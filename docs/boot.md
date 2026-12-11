@@ -47,6 +47,8 @@ Nothing is saved for the way back. `wifi_switch` writes `WIFI` to `/mnt/data/con
 
 A card app whose `q2app` says `takeover=1` (caps word `takeover`, [internals.md](internals.md#card-apps)) runs in demo's place: its row, wherever it is, or Home's Shortcut set to it, ends Q2 Pod, `S90play` runs the app, and Q2 Pod starts again when it exits. Rockbox is one: its zip's `.rockbox/q2app` puts its row in Library → Apps, and `.rockbox/q2-rockbox` starts `./rockbox`. It is the way to Rockbox with Bluetooth: shut Rockbox down (Q2 Pod starts), connect the headphones in Q2 Pod, then pick **Rockbox** in Library → Apps, and Rockbox plays through them.
 
+Toolbox can request its own hidden takeover helper by exiting its foreground game process with status 82. The `toolboxapply` capability advertises this support. Only the `toolbox` app may request `toolbox-apply`; the firmware rescans and requires a present, hidden `takeover=1` helper. Other exit statuses and other apps do not trigger the handover. The helper remains selectable in Power → Boot to for opt-in reapplication on power-on.
+
 demo cannot start such an app itself, as it takes the screen, the keys and ALSA, so it hands over to `S90play` (addon.c `takeover`, then resume.c `ringnav_hand_over`):
 
 1. With no `/mnt/mmc/.<id>/q2-<id>` it shows "It isn't on the card" and stays.

@@ -1271,7 +1271,7 @@ def test_more_apps_than_slots(fw):
 def test_the_features_are_published_at_every_scan(fw):
     world = card(fw)
     scan(fw)
-    assert world.written[b'/tmp/q2-addon.caps.tmp'] == b'playlist progress pages library goto sleep game audio sections art window urls sort field more fav now fieldtext wake audio2 dim gameview eq screen volume wifi network bar switch playkept playing takeover player input needs bt seen secrets places wifiplay wifihold source covers\n'
+    assert world.written[b'/tmp/q2-addon.caps.tmp'] == b'playlist progress pages library goto sleep game audio sections art window urls sort field more fav now fieldtext wake audio2 dim gameview eq screen volume wifi network bar switch playkept playing takeover player input needs bt seen secrets places wifiplay wifihold source covers toolboxapply\n'
     assert world.of('rename') == [(b'/tmp/q2-addon.caps.tmp', b'/tmp/q2-addon.caps')]
 
 
@@ -8536,6 +8536,28 @@ def test_a_takeover_app_gone_from_the_card_says_so_and_stays(fw):
     assert seen == [b"It isn't on the card"] and host.tools_build.TAKEOVER_FLAG.encode() not in world.files
     assert not fw.calls('save_memoryplay_info')
 
+
+
+@pytest.mark.parametrize('app, status, manifest, applies', [
+    ('toolbox', 82 << 8, b'name=Toolbox Apply\ntakeover=1\nhidden=1\n', True),
+    ('toolbox', 0, b'name=Toolbox Apply\ntakeover=1\nhidden=1\n', False),
+    ('toolbox', 9, b'name=Toolbox Apply\ntakeover=1\nhidden=1\n', False),
+    ('snake', 82 << 8, b'name=Toolbox Apply\ntakeover=1\nhidden=1\n', False),
+    ('toolbox', 82 << 8, b'name=Toolbox Apply\nhidden=1\n', False),
+    ('toolbox', 82 << 8, b'name=Toolbox Apply\ntakeover=1\n', False),
+    ('toolbox', 82 << 8, None, False),
+])
+def test_toolbox_apply_exit_hands_over_only_to_its_hidden_takeover(fw, app, status, manifest, applies):
+    apps = {app: b'name=App\ngame=1\n'}
+    if manifest is not None:
+        apps['toolbox-apply'] = manifest
+    g = CardGame(fw, **apps)
+    assert g.start() == 1
+    g.status, g.exited = status, True
+    g.poll()
+    flag = host.tools_build.TAKEOVER_FLAG.encode()
+    assert (g.world.files.get(flag) == b'toolbox-apply') == applies
+    assert bool(fw.calls('save_memoryplay_info')) == applies
 
 @pytest.mark.parametrize('status, stops', [(3, 1), (1, 0)])
 def test_the_game_with_the_sound_ending_clears_a_pause_stuck_on_nothing(fw, status, stops):

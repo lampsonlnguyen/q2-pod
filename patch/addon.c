@@ -119,7 +119,7 @@
     "more fav now fieldtext wake audio2 dim gameview eq screen volume wifi network bar switch "    \
     "playkept playing takeover player input needs bt seen secrets places wifiplay wifihold "       \
     "source "                                                                                      \
-    "covers"
+    "covers toolboxapply"
 #define ADDON_SECTIONS 8  /* sections an app's first page may have */
 #define SWIPE_CLAIM_PX 24 /* a sideways move this far, twice as far as up or down, is a swipe's */
 #define SWIPE_PX 60       /* and this far at the lift, more than up or down, changes section */
@@ -1519,6 +1519,25 @@ static void game_volume(int due) {
 }
 
 static void screen_back(int slot);
+static int takeover(app_t *a);
+
+/* Only Toolbox’s explicit Apply exit can request its fixed takeover helper.
+ * Rescan because the Go app creates the helper on its first run. Never accept
+ * an arbitrary target or a signal/crash as an Apply request. */
+static void toolbox_apply(void) {
+    const char *busy = shelf_busy();
+    if (busy && (!strcmp(busy + 1, "toolbox") || !strcmp(busy + 1, "toolbox-apply"))) {
+        toast(tr("Wait until the App Store finishes"));
+        return;
+    }
+    addon_scan();
+    app_t *a = found("toolbox-apply");
+    if (!a || !a->present || !a->takeover || !a->hidden) {
+        toast(tr("It isn\x27t on the card"));
+        return;
+    }
+    takeover(a);
+}
 
 /* every UI loop pass: the wheel's travel, the screen held in front, standby held, the idle quit,
  * its end */
@@ -1548,6 +1567,7 @@ static void game_poll(void) {
         widget_invalidate_force(window_manager(), 0);
         if (gm.screen) screen_back(gm.screen - 1);
         if (status == 127 << 8) toast(tr("It couldn't start")); /* the child's execl failed */
+        if (status == (82 << 8) && !gm.term && !strcmp(gm.id, "toolbox")) toolbox_apply();
         return;
     }
     unsigned now = (unsigned)time_now_ms();
