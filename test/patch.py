@@ -7221,8 +7221,9 @@ def check_row(m,item,slot):
             if kind=='image' and w==SET['ICON']:
                 icon=(x,y,w,h); box=(x,top+y,w,h)
                 assert (x,h)==(SET['ICON_X'],SET['ICON']) and y*2+h==bh and m.nodes[c]['draw_type']==O['IMAGE_DRAW_SCALE_DOWN']
-            elif kind=='image':
-                assert w==50 and x+w==375-SET['EDGE'], (x,w); trail=x; box=(x,top+y+(h-50)//2+13,50,25)
+            elif kind=='image':  # stock's > in the lists' column (Local Music's 302), the others ending SET_EDGE in
+                into=m.nodes[c].get('image')=='list_into'
+                assert w==50 and x==(302 if into else 375-SET['EDGE']-50), (x,w); trail=x; box=(x,top+y+(h-50)//2+13,50,25)
             else:
                 label=(x,w); size=20 if h<30 else 24
                 box=(x,top+y+(h-size)//2,w,size)

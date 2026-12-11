@@ -3015,7 +3015,7 @@ def test_a_settings_row_takes_the_sets_height_icon_text_and_trailing_columns(fw,
     assert icon.box == (SET_ICON_X, (row_h - icon_px) // 2, icon_px, icon_px)
     assert [a[1] for _, a in fw.calls('image_set_draw_type')] == [O['IMAGE_DRAW_SCALE_DOWN']]
     assert label.box[0] == icon.box[0] + icon_px + SET_GAP and (label.box[1], label.box[3]) == (0, row_h)  # full height fills
-    assert into.box[0] + into.box[2] == 375 - SET_EDGE and centre(into.box) == row_h / 2  # shorter: its centre kept
+    assert into.box[0] == 302 and centre(into.box) == row_h / 2  # the lists' column (Local Music's); shorter: its centre kept
     assert label.box[0] + label.box[2] <= 375 - SET_TEXT_X
 
 
@@ -3100,11 +3100,12 @@ def test_classics_rows_drop_their_icons_and_keep_a_pickers_mark(fw, st, geometry
 
 
 @pytest.mark.parametrize('geom, theme, moves', [('GEOM_COMPACT', b'4', True), ('GEOM_CLASSIC_LIGHT', b'1', False),
-                                                ('GEOM_IPOD', b'2', False), ('GEOM_IPOD', b'0', False)])
-def test_compacts_settings_rows_put_stocks_chevron_in_its_lists_column(fw, st, geometry, stand_in, geom, theme, moves):
+                                                ('GEOM_IPOD', b'2', True), ('GEOM_IPOD', b'0', True)])
+def test_settings_rows_put_stocks_chevron_in_the_lists_column(fw, st, geometry, stand_in, geom, theme, moves):
     """Playback, System and Display: the trailing column ends SET_EDGE from the row's edge, its 50 px box at 301, a
-    pixel left of Compact's lists' `>` (chevron_x 302, the card themes' base). Under Compact stock's list_into goes
-    there, stock's row's and list_row_core's alike, and a switch keeps the trailing column; the others keep theirs."""
+    pixel left of the lists' `>` (Compact's chevron_x 302, the card themes' base, and Local Music's 302 in Minimal and
+    Modern). Stock's list_into goes there, stock's row's and list_row_core's alike, and a switch keeps the trailing
+    column; Classic (chevron_sel) keeps it too."""
     ui = Ui(fw)
     lst = SettingsList(fw, ui, st, geometry, stand_in, geom=geom, theme=theme)
     rows = [lst.row(STOCK_LABEL, STOCK_INTO), lst.row(STOCK_LABEL, ('image', (282, 0, 50, STOCK_BODY), 'into', b'list_into')),
@@ -3154,11 +3155,12 @@ def test_mores_rows_that_open_a_screen_end_their_text_before_the_selected_chevro
 def test_a_wide_trailing_image_sets_the_right_column(fw, st, geometry, stand_in):
     ui = Ui(fw)
     lst = SettingsList(fw, ui, st, geometry, stand_in)
-    item = lst.row(STOCK_LABEL, ('image', (230, 10, 50, 50), 'switch', b'switch_on'), ('image', (290, 10, 50, 50), 'into', b'list_into'))
+    item = lst.row(STOCK_LABEL, ('image', (230, 10, 50, 50), 'switch', b'switch_on'), ('image', (290, 10, 50, 50), 'mark', b'select'))
     lst()
-    _, switch, into = item.children[0].children
-    # the rightmost trailing image ends SET_EDGE from the row's edge; the others move with it
-    assert into.box[0] + into.box[2] == 375 - SET_EDGE and into.box[0] - switch.box[0] == 290 - 230
+    _, switch, mark = item.children[0].children
+    # the rightmost trailing image ends SET_EDGE from the row's edge; the others move with it (stock's > goes to the
+    # lists' column instead)
+    assert mark.box[0] + mark.box[2] == 375 - SET_EDGE and mark.box[0] - switch.box[0] == 290 - 230
 
 
 def test_streamings_rows_take_its_own_height_and_the_themes_art_columns(fw, st, geometry, stand_in):

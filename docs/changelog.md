@@ -1,5 +1,7 @@
 # Changelog
 
+- **2.0.1**:
+  - Display: in Minimal and Modern, the **>** on **Playback**, **System** and **Display** sits where it is on **Local Songs**, a pixel further right than before.
 - **2.0.0**:
   - App Store: room for more apps, so apps you list yourself in `custom-sources.list` still show after the App Store's own as its list grows.
   - EQ: **Export to SD /EQ**, under **Import from SD /EQ** in Advanced's **Presets**, writes every saved preset to the card's `EQ` folder as a `.txt` file that **Import from SD /EQ** reads back. A file of the same name already there is kept.

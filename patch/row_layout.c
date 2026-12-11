@@ -365,14 +365,14 @@ static void set_row(widget_t *item) {
         }
         widget_move_resize(b, 0, 0, row_w, row_h);
         int chevron_x = theme()->chevron_x;
+        /* a theme that shows stock's > puts it in its lists' column, a pixel right of the trailing
+         * column: its chevron_x (Compact's), else Local Music's 302 (Minimal's and Modern's) */
+        int into_x = theme()->chevron_sel ? 0 : chevron_x ? chevron_x : 302;
         for (unsigned j = 0; j < n; ++j) {
             widget_t *c = widget_get_child(b, j);
             set_child(c, row_w, row_h, row_w - SET_EDGE - 50 - SET_STOCK_X - trail);
-            /* a theme that shows stock's > at its chevron_x (Compact's) puts it there, as on its
-             * lists, a pixel right of the trailing column */
-            if (chevron_x && !theme()->chevron_sel &&
-                !tk_strcmp(widget_get_prop_str(c, "image", ""), "list_into"))
-                widget_move_resize(c, chevron_x - I(item, W_X), I(c, W_Y), I(c, W_W), I(c, W_H));
+            if (into_x && !tk_strcmp(widget_get_prop_str(c, "image", ""), "list_into"))
+                widget_move_resize(c, into_x - I(item, W_X), I(c, W_Y), I(c, W_W), I(c, W_H));
         }
         /* a marked row's text ends before the chevron's box, as row_into's; stock's box has no x */
         if (chevron_x && into_mark(item))
