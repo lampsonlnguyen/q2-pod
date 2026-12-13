@@ -1087,14 +1087,15 @@ static void setting_row(widget_t *view, int i) {
  * opening its slider page, crossfade.c) join them, then Appearance and Coverflow, each opening
  * stock's page again (display_open) with its stock rows dropped and its own instead: Theme, Light
  * Mode, Accent, Corners, Home, Shortcut, Battery, Time in Title, Centred Now Playing; Artist View,
- * Sort and Refresh Cover Flow. Controls is System settings' row (ringnav_systemset) on the
- * same page: the wheel, the buttons and what the buttons do. The value rows show it in the label
- * and have no chevron, since they change in place. ponytail: stock's page opened over itself; its
- * own rows' state is never touched on a sub-page. */
+ * Sort and Refresh Cover Flow. Startup Screen, under Appearance, opens startup_pick.c's page.
+ * Controls is System settings' row (ringnav_systemset) on the same page: the wheel, the buttons and
+ * what the buttons do. The value rows show it in the label and have no chevron, since they change
+ * in place. ponytail: stock's page opened over itself; its own rows' state is never touched on a
+ * sub-page. */
 int ringnav_display(widget_t *win, void *ctx) {
     static const char *const
         titles[] = { 0,           N_("Appearance"), N_("Cover Flow"), N_("Controls"),
-                     N_("Theme"), N_("Hide"),       N_("Shortcut"),   N_("Startup Screen") },
+                     N_("Theme"), N_("Hide"),       N_("Shortcut") },
         *const sub_icons[] = { 0, "system_display", "playset_covermode", "playset_folderjump" };
     static const char *const cf_icons[] = { "playset_covermode", "playset_covermode",
                                             "system_update", "playset_covermode" };
@@ -1114,6 +1115,12 @@ int ringnav_display(widget_t *win, void *ctx) {
             widget_set_text_utf8(list_row_into(view, sub_icons[i], display_open, (void *)(long)i),
                                  tr(titles[i]));
         reorder(view, main_order, sizeof main_order);
+        /* startup_pick.c's picker, under Appearance, while there is a GIF to pick or one in use */
+        if (startup_offered()) {
+            widget_set_text_utf8(list_row_into(view, "system_display", startup_open, 0),
+                                 tr("Startup Screen"));
+            widget_restack(widget_get_child(view, widget_count_children(view) - 1), 6);
+        }
         return result;
     }
     widget_destroy_children(view);
@@ -1135,10 +1142,6 @@ int ringnav_display(widget_t *win, void *ctx) {
         theme_view = view;
         return result;
     }
-    if (sub == DISPLAY_STARTUP) { /* startup_pick.c's rows */
-        startup_rows(view);
-        return result;
-    }
     if (sub == DISPLAY_COVERFLOW) {
         pod_rows(win, "scroll_view_display", POD_ARTIST_CF, 1, cf_icons);
         pod_rows(win, "scroll_view_display", POD_PL_CF, 1, cf_icons);
@@ -1152,8 +1155,7 @@ int ringnav_display(widget_t *win, void *ctx) {
     }
     if (sub == DISPLAY_APPEARANCE) {
         /* Theme, then the active theme's options in order, Show Sample Rate after the bar's rows
-         * (Show Wordmark ends them; at the end for a theme without it), then Startup Screen (while
-         * there is a GIF to pick or one in use) and Hide last */
+         * (Show Wordmark ends them; at the end for a theme without it), and Hide last */
         const theme_t *T = theme();
         int rate = 0;
         setting_row(view, SETTING_THEME);
@@ -1163,10 +1165,6 @@ int ringnav_display(widget_t *win, void *ctx) {
                 pod_rows(win, "scroll_view_display", POD_SAMPLERATE, 1, home_icons);
         }
         if (!rate) pod_rows(win, "scroll_view_display", POD_SAMPLERATE, 1, home_icons);
-        if (startup_offered())
-            widget_set_text_utf8(
-                list_row_into(view, "system_display", display_open, (void *)DISPLAY_STARTUP),
-                tr("Startup Screen"));
         widget_set_text_utf8(
             list_row_into(view, "system_display", display_open, (void *)DISPLAY_HIDE), tr("Hide"));
         return result;

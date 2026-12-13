@@ -37,6 +37,7 @@
 { "addon_page", CTX_DYNAMIC, 0 },      /* runtime window (patch/addon.c) */
 { "battery_page", CTX_DYNAMIC, 0 },    /* runtime window (patch/battery.c) */
 { "setup_page", CTX_FIXED, 0 },        /* runtime window (patch/setup.c) */
+{ "startup_page", CTX_DYNAMIC, CHOICE }, /* runtime window (patch/startup_pick.c): opens on the tick */
 { "album_page", CTX_LOCAL, 0 },
 { "albuminfo_page", CTX_LOCAL, 0 },
 { "allmusic_page", CTX_LOCAL, 0 },

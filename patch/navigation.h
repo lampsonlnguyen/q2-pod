@@ -336,8 +336,7 @@ enum {
     DISPLAY_CONTROLS,
     DISPLAY_THEMES,
     DISPLAY_HIDE,
-    DISPLAY_SHORTCUT,
-    DISPLAY_STARTUP
+    DISPLAY_SHORTCUT
 };
 extern int library_music, library_first;
 extern void coverflow_paint(widget_t *w, canvas_t *canvas);
@@ -755,9 +754,9 @@ void shortcut_rows(widget_t *view);
 void setting_text(int i);
 
 /* startup_pick.c: Display's Startup Screen picker (settings.c ringnav_display) */
-void startup_rows(widget_t *view);
-int startup_offered(void);    /* startup_pick.c: a GIF to pick, or one in use */
-void startup_card_away(void); /* navigation.c ringnav_usbmode ends its job */
+int startup_open(void *ctx, event_t *event); /* startup_pick.c: Display's Startup Screen row */
+int startup_offered(void);                   /* startup_pick.c: a GIF to pick, or one in use */
+void startup_card_away(void);                /* navigation.c ringnav_usbmode ends its job */
 
 /* system.c */
 void power_poll(void);

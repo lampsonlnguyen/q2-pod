@@ -2,6 +2,7 @@
 
 - **2.0.2**:
   - Spotify: Spotify is now a card app, so Q2 Pod is smaller. After you update Q2 Pod, install **Spotify** from **Library → App Store**. Your login and downloads from the previous version stay. Its row, page and Now Playing work as before: on Now Playing, push Centre two times to scrub, and a song you select opens Now Playing. **Streaming → Configuration** no longer has **Spotify Cache** and **Erase Spotify Data**: **Remove** in the App Store erases Spotify's login and downloads. **Remove Tracks…** in Storage Management is gone: **Clear All Downloads…** and each playlist's **Remove Download** stay.
+  - Display: **Startup Screen** is its own row on **Display**, under **Appearance**. Its page shows each GIF as a picture, three across like the Lock Screen's pictures, the one in use ticked. Pick one to see it play at its own speed, then choose **Use as Startup Screen**.
   - Display: the **Startup Screen** animation plays at its own speed. It ran at about 10 frames a second whatever the GIF; now each frame shows as long as the GIF says, up to 30 frames a second (GIFs of up to 30 frames a second can be picked). The animation takes the GIF's own size on the Q2, not up to 3 MB. An animation picked before still plays, at 15 frames a second, until you pick one again.
   - App Store: the **Apps**, **Games** and **Themes** tabs list their items from A to Z.
   - Card: a card formatted on a Mac works in USB Storage. The computer saw only the card's small **EFI** partition, and after USB Storage the Q2 used EFI too, so every song showed Not Found.

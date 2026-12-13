@@ -331,8 +331,8 @@ STATE = {'THEME': 'theme', 'LIGHT': 'light', 'ACCENT': 'accent', 'ROUNDED': 'rou
 
 def appearance_titles(t):
     """Appearance's rows under theme t: Theme, t's options in its theme.xml's order with Show Sample Rate after Show
-    Wordmark (last for a theme without it), then the Hide page's row every theme has (Startup Screen's shows only with a
-    GIF to pick or one in use)."""
+    Wordmark (last for a theme without it), then the Hide page's row every theme has (Startup Screen is Display's own
+    row)."""
     rows = ['Theme'] + [o['label'] if o['setting'] == 'SETTING_OWN' else PAYLOAD[o['setting']][0] for o in t['opts']]
     at = rows.index('Show Wordmark') + 1 if 'Show Wordmark' in rows else len(rows)
     return rows[:at] + ['Show Sample Rate'] + rows[at:] + ['Hide']
@@ -571,7 +571,7 @@ def test_a_shortcut_pick_saves_it_and_goes_back(fw, row, saved, app):
 # Appearance's Startup Screen (startup_pick.c): Default, then the card's GIFs in bootanimations by name, the one in use
 # ticked. A pick checks the GIF, cp copies it as it is into the slot BOOT_GIF doesn't name (anim.gif), sync puts it on
 # flash, then BOOT_GIF names the slot and the GIF. A slot saved before holds JPEG frames, still cleared with it.
-BOOT_GIF, GIF_DIR, ANIM = '/mnt/data/boot-gif', '/mnt/mmc/bootanimations', 'anim.gif'
+BOOT_GIF, GIF_DIR, ANIM, SP_TMP = '/mnt/data/boot-gif', '/mnt/mmc/bootanimations', 'anim.gif', '/tmp/q2-startup'
 
 
 def gif(size=(375, 320), delays=(7,) * 42, rect=(0, 0, 1, 1), trailer=True):
@@ -603,14 +603,18 @@ def test_a_gif_past_the_limits_or_broken_does_not_fit(fw, data):
     assert fw.fn('startup_pick__startup_fits', C.c_int, C.c_char_p, C.c_uint)(data, len(data)) == 0
 
 
+PREVIEW_PID = 900  # start.pick's own answer for the preview's ffmpeg, ahead of a test's pids
+
+
 class Startup:
-    """Appearance's Startup Screen over a card of GIFs and /mnt/data, as Files: opendir lists names in GIF_DIR, fork
+    """Display's Startup Screen over a card of GIFs and /mnt/data, as Files: opendir lists names in GIF_DIR, fork
     answers pids in turn (-1 when none is left), waitpid a pid once ended holds its status, mkdir's paths are kept,
-    timer_add keeps the poll (poll() runs it), time_now_ms is now, and the toasts and Returns are kept."""
+    access finds the files, timer_add keeps each timer by its function (run(name) runs them, poll() the job's), time_now_ms
+    is now, and the toasts and Returns are kept."""
     def __init__(self, fw, names, files=None, free=64 << 20):
         self.fw, self.names, self.files = fw, names, Files(fw, files).files
-        self.pids, self.ended, self.argv, self.timer, self.now, self.toasts, self.back = [], {}, [], None, 0, [], 0
-        self.ents, self.listing, self.made = [], [], []
+        self.pids, self.ended, self.argv, self.now, self.toasts, self.back = [], {}, [], 0, [], 0
+        self.ents, self.listing, self.made, self.timers, self.ui = [], [], [], {}, None
         fw.mock('fw_mkdir', lambda path, mode, *_: self.made.append(C.string_at(path).decode()))
         fw.mock('fw_opendir', lambda path, *_: (self.listing.__setitem__(slice(None), list(self.names)), 0x55)[1]
                 if C.string_at(path).decode() == GIF_DIR else 0)
@@ -618,7 +622,9 @@ class Startup:
         fw.mock('fw_fork', lambda *_: self.pids.pop(0) if self.pids else -1)
         fw.mock('fw_waitpid', self.wait)
         fw.mock('chapter_execv', lambda path, argv, *_: self.argv.append(self.strings(argv)))
-        fw.mock('timer_add', lambda fn, ctx, ms, *_: setattr(self, 'timer', fn) or 7)
+        fw.mock('timer_add', self.timer_add)
+        fw.mock('timer_remove', lambda id, *_: self.timers.pop(id, None) and 0)
+        fw.mock('fw_access', lambda path, *_: 0 if C.string_at(path).decode() in self.files else -1)
         fw.mock('time_now_ms', lambda *_: self.now)
         fw.mock('navigator_to_with_context', lambda path, info, *_: self.toasts.append(C.string_at(info + 8).decode()))
         fw.mock('navigator_back', lambda *_: setattr(self, 'back', self.back + 1))
@@ -648,19 +654,96 @@ class Startup:
             out.append(at[len(out)].decode())
         return out
 
+    def timer_add(self, fn, ctx, ms, *_):
+        id = self.last_timer = getattr(self, 'last_timer', 6) + 1  # never one in use, as AWTK's ids
+        self.timers[id] = fn
+        self.ms = getattr(self, 'ms', []) + [(fn, ms)]
+        return id
+
+    def address(self, name):
+        return C.cast(self.fw.fn(f'startup_pick__{name}', C.c_int, C.c_void_p), C.c_void_p).value
+
+    def run(self, name):
+        """name's timers, each run once as AWTK's loop would: kept on 8, gone on 0. Their answers."""
+        out = []
+        for id, fn in list(self.timers.items()):
+            if fn == self.address(name) and self.timers.get(id) == fn:
+                del self.timers[id]
+                out.append(C.CFUNCTYPE(C.c_int, C.c_void_p)(fn)(None))
+                if out[-1] == 8:
+                    self.timers[id] = fn
+        return out
+
     def page(self, ui):
-        page = appearance(self.fw, ui)
+        """Display, then its Startup Screen row: the picker's own window, the top one. A picker still open (navigator_back
+        is kept here, not run) closes first, as its window's going would."""
+        self.ui = ui
+        self.close()
+        self.fw.mock('window_create', lambda *_: ui.window('').addr)
+        page = display(self.fw, ui)
         ui.click(button_of(page.view(), 'Startup Screen'))
-        return page
+        self.window = ui.wm.children[-1]
+        return self.window
+
+    def close(self):
+        """The picker's window goes: its EVT_DESTROY handlers run, as AWTK's would."""
+        window, self.window = getattr(self, 'window', None), None
+        if window is None:
+            return
+        for w, evt, fn, ctx in list(self.ui.handlers):
+            if w == window.addr and evt == O['EVT_DESTROY']:
+                C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)(fn)(ctx, 0)
+        window.parent.children.remove(window)
+
+    @staticmethod
+    def tiles(page):
+        """The grid's tiles, Default first: each (its name, or None for a picture; its badge's image)."""
+        view = next(c for c in page.children if c.kind == 'scroll_view')
+        return [(next((c.text for c in tile.children if c.kind == 'label'), None),
+                 tile.find('img_choice').props['image'].decode()) for tile in view.children]
+
+    def tile(self, page, name):
+        view = next(c for c in page.children if c.kind == 'scroll_view')
+        names = ['Default'] + sorted((n for n in self.names if n.lower().endswith('.gif') and not n.startswith('.')),
+                                     key=str.lower)
+        return view.children[names.index(name)]
+
+    def preview(self, ui, page, name):
+        """name's tile pressed, its preview opened: a GIF's frames made by ffmpeg, pid PREVIEW_PID."""
+        ui.click(self.tile(page, name))
+        if name != 'Default':
+            self.pids.insert(0, PREVIEW_PID)
+        self.run('open_preview')
+        if name != 'Default' and self.pids[:1] == [PREVIEW_PID]:  # refused before its ffmpeg
+            self.pids.pop(0)
+        elif name != 'Default':
+            self.files.update({f'{SP_TMP}/f-{k:03d}.jpg': b'\xff\xd8' for k in range(1, 101)})  # every frame there is
+            self.ended[PREVIEW_PID] = 0
+            kept, self.pids = self.pids, []  # the tiles' pictures after it find no child: the test's pids are its job's
+            self.run('pg_poll')
+            self.pids = kept
+            self.ended.pop(PREVIEW_PID)
+
+    def use_row(self, page):
+        """The preview's row: its label."""
+        view = next(c for c in page.children if c.kind == 'scroll_view')
+        return view.children[0].labels()[0]
 
     def pick(self, ui, page, row):
-        (item,) = [item for item in page.view().children if item.labels()[0].text == row]
-        ui.click(item.children[0])
+        """row (a GIF's name, or Default) put to use: its tile, its preview, then its row, as the picker is used."""
+        self.preview(ui, page, row)
+        if not any(c.kind == 'scroll_view' and c.children and c.children[0].labels() and
+                   self.use_row(page).text == 'Use as Startup Screen' for c in page.children):
+            return
+        ui.click(self.use_row(page).parent)
+        self.run('use_it')
 
     def poll(self):
-        """The poll's answer: 8 to come again, 0 when it is done."""
-        assert self.timer is not None, 'no poll armed'
-        return C.CFUNCTYPE(C.c_int, C.c_void_p)(self.timer)(None)
+        """The job's poll's answer: 8 to come again, 0 when it is done. With none armed, the poll run anyway, as the
+        toast's own loop runs it again."""
+        answers = self.run('startup_poll')
+        assert len(answers) <= 1
+        return answers[0] if answers else self.fw.fn('startup_pick__startup_poll', C.c_int, C.c_void_p)(None)
 
 
 FAILED, TOO_LARGE = 'Could not save startup animation', 'Startup animation is too large'
@@ -679,15 +762,18 @@ def copied(slot, size=200 << 10):
 @pytest.mark.parametrize('mark, ticked', [(None, 'Default'), (b'a\nwave.gif', 'wave.gif'), (b'b\nZed.GIF', 'Zed.GIF'),
                                           (b'b\ngone.gif', None), (b'c\nwave.gif', 'Default')])
 def test_the_startup_picker_lists_default_then_the_cards_gifs_by_name(fw, mark, ticked):
-    """Default, then each .gif (any case) by its file name, sorted without regard to case; a dot file and other kinds are left out. The one
-    BOOT_GIF names is ticked, Default with none (or a slot it can't be); a GIF no longer on the card ticks nothing."""
+    """A grid, three across: Default, then each .gif (any case) by its file name, sorted without regard to case; a dot
+    file and other kinds are left out. A tile shows its name until its picture is made. The one BOOT_GIF names has
+    stock's check, Default with none (or a slot it can't be); a GIF no longer on the card ticks nothing."""
     start = Startup(fw, ['wave.gif', 'notes.txt', '.hidden.gif', 'Zed.GIF', 'alpha.gif', 'gif'],
                     {BOOT_GIF: mark} if mark else {})
     ui = Ui(fw)
     page = start.page(ui)
-    assert len(page.pages) == 3 and page.title() == 'Startup Screen'
+    assert page.children[0].text == 'Startup Screen'  # page_title's
     names = ['Default', 'alpha.gif', 'wave.gif', 'Zed.GIF']
-    assert picks(page.view()) == [(n, 'select' if n == ticked else 'unselect') for n in names]
+    assert start.tiles(page) == [(n, 'select' if n == ticked else 'unselect') for n in names]
+    view = next(c for c in page.children if c.kind == 'scroll_view')
+    assert [t.box[:2] for t in view.children] == [(7, 0), (127, 0), (247, 0), (7, 104)]
 
 
 def test_a_gif_pick_copies_it_then_names_it(fw):
@@ -699,12 +785,12 @@ def test_a_gif_pick_copies_it_then_names_it(fw):
     start.pids = [100, 101]
     start.pick(ui, page, 'wave.gif')
     assert start.back == 1 and not start.toasts
-    assert start.made == [f'{BOOT_GIF}-b']
+    assert start.made == [SP_TMP, f'{BOOT_GIF}-b']
     assert start.poll() == 8  # cp running
     start.files.update(copied('b'))
     start.ended[100] = 0
     assert start.poll() == 8 and start.files[BOOT_GIF] == b'a\nold.gif'  # sync running: nothing named yet
-    assert len(fw.calls('fw_fork')) == 2
+    assert not start.pids  # sync is 101
     start.ended[101] = 0
     assert start.poll() == 0
     assert start.files[BOOT_GIF] == b'b\nwave.gif' and BOOT_GIF + '.tmp' not in start.files
@@ -804,7 +890,7 @@ def test_a_hung_copy_is_killed_and_given_up(fw):
     start.pids = [102]
     page = start.page(ui)
     start.pick(ui, page, 'wave.gif')
-    assert start.back == 2 and len(fw.calls('fw_fork')) == 2
+    assert start.back == 2 and not start.pids  # the next pick's cp is 102
 
 
 def test_a_failed_marker_write_is_not_saved(fw):
@@ -832,7 +918,7 @@ def test_a_failed_timer_ends_the_job_and_kills_its_child(fw):
     """No poll to watch cp: the child is killed, the job is idle (a next pick is taken, not refused as being
     prepared) and the failure is toasted; the page stays."""
     start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif(), BOOT_GIF: b'a\nold.gif'})
-    fw.mock('timer_add', lambda *_: 0)
+    fw.mock('timer_add', lambda fn, *a: 0 if fn == start.address('startup_poll') else start.timer_add(fn, *a))
     ui = Ui(fw)
     started(ui, start)
     assert start.ended == {100: 9} and start.toasts == ['Could not save startup animation'] and not start.back
@@ -840,7 +926,7 @@ def test_a_failed_timer_ends_the_job_and_kills_its_child(fw):
     start.toasts.clear()
     start.pids = [102]
     start.pick(ui, start.page(ui), 'wave.gif')
-    assert start.toasts == ['Could not save startup animation'] and len(fw.calls('fw_fork')) == 2  # not "Preparing"
+    assert start.toasts == ['Could not save startup animation'] and not start.pids  # 102 ran: not "Preparing"
 
 
 @pytest.mark.parametrize('why', ['toast', 'touch', 'screen off', 'shut down?', 'updatemusic_dialog', 'usbmode_page'])
@@ -887,7 +973,7 @@ def test_usb_mode_ends_the_job_without_a_toast(fw):
     assert start.poll() == 0 and not start.toasts
     start.pids = [102]
     start.pick(ui, start.page(ui), 'wave.gif')
-    assert not start.toasts and len(fw.calls('fw_fork')) == 2
+    assert not start.toasts and not start.pids
 
 
 def test_usb_mode_waits_for_the_killed_child_before_clearing_its_slot(fw):
@@ -913,6 +999,7 @@ def test_the_picker_clears_the_slot_no_one_names_when_it_opens(fw):
     start.page(Ui(fw))
     assert len(frames('a', 5).keys() & start.files.keys()) == 5 and f'{BOOT_GIF}-a/{ANIM}' in start.files
     assert not any(p.startswith(f'{BOOT_GIF}-b/') for p in start.files)
+    start.close()
     start = Startup(fw, ['wave.gif'], {**copied('a'), **frames('a', 5), **frames('b', 7)})
     start.page(Ui(fw))
     assert not any(p.startswith(f'{BOOT_GIF}-') for p in start.files)
@@ -940,7 +1027,7 @@ def test_cp_is_killed_as_its_copy_passes_the_cap(fw):
     start.files.update(copied('b', (512 << 10) + 1))
     assert start.poll() == 8 and start.ended == {100: 9} and not start.toasts
     assert start.poll() == 0
-    assert start.toasts == [TOO_LARGE] and len(fw.calls('fw_fork')) == 1  # no sync
+    assert start.toasts == [TOO_LARGE] and start.pids == [101]  # no sync
     assert start.files[BOOT_GIF] == b'a\nold.gif' and not any(p.startswith(f'{BOOT_GIF}-b/') for p in start.files)
 
 
@@ -948,7 +1035,7 @@ def test_a_33rd_gif_is_not_listed_and_nothing_past_the_name_table_changes(fw):
     """40 GIFs on the card: Default and 32 rows, and the bytes after the 32-name table (the job's own name) stay 0."""
     start = Startup(fw, [f'g{k:02d}.gif' for k in range(40)])
     page = start.page(Ui(fw))
-    assert len(picks(page.view())) == 33
+    assert len(start.tiles(page)) == 33
     assert C.string_at(C.addressof(fw.var('startup_pick__sp', C.c_char * (33 * 96))) + 32 * 96, 96) == bytes(96)
 
 
@@ -956,7 +1043,7 @@ def test_a_name_of_96_bytes_is_not_listed(fw):
     """A name BOOT_GIF's line could not keep (96 bytes with its NUL) is left out; one byte shorter is listed."""
     long, fits = 'x' * 92 + '.gif', 'y' * 91 + '.gif'
     start = Startup(fw, [long, fits])
-    assert [n for n, _ in picks(start.page(Ui(fw)).view())] == ['Default', fits]
+    assert [n for n, _ in start.tiles(start.page(Ui(fw)))] == ['Default', fits]
 
 
 def test_the_target_slot_is_emptied_before_the_room_is_counted(fw):
@@ -980,7 +1067,7 @@ def test_sync_is_given_its_own_time_not_cps(fw):
     started(ui, start)
     start.files.update(copied('a'))
     start.ended[100] = 0
-    assert start.poll() == 8 and len(fw.calls('fw_fork')) == 2
+    assert start.poll() == 8 and not start.pids  # sync is 101
     start.now = 9_999
     assert start.poll() == 8 and 101 not in start.ended
     start.now = 10_000
@@ -1004,18 +1091,20 @@ def test_a_pick_without_room_is_refused(fw):
     ui = Ui(fw)
     page = start.page(ui)
     start.pick(ui, page, 'wave.gif')
-    assert start.toasts == ['Not enough room for the startup animation'] and not fw.calls('fw_fork') and not start.back
+    assert start.toasts == ['Not enough room for the startup animation'] and not start.back
+    assert f'{BOOT_GIF}-a' not in start.made and not start.run('startup_poll')  # no cp
 
 
 def test_a_pick_while_one_is_prepared_waits_for_it(fw):
+    """The picker opened again while a GIF is still being saved: its preview shows, but using it is refused."""
     start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif()})
     ui = Ui(fw)
     page = start.page(ui)
     start.pids = [100, 101]
     start.pick(ui, page, 'wave.gif')
     page = start.page(ui)
-    start.pick(ui, page, 'Default')
-    assert start.toasts == ['Preparing startup animation'] and len(fw.calls('fw_fork')) == 1 and start.back == 1
+    start.pick(ui, page, 'wave.gif')
+    assert start.toasts == ['Preparing startup animation'] and start.pids == [101] and start.back == 1
 
 
 def test_default_removes_the_animation_and_goes_back(fw):
@@ -1030,8 +1119,8 @@ def test_default_removes_the_animation_and_goes_back(fw):
                          ids=['EIO', 'EROFS', 'none set'])
 def test_default_keeps_the_frames_while_boot_gif_still_names_them(fw, marker, errno, kept):
     """BOOT_GIF goes before the frames: a failed unlink leaves it and the slot it names as they were, told, on the
-    page (the page's opening has already cleared the slot no one names); none set (ENOENT) clears what a cut job
-    left."""
+    page (the page's opening has already cleared the slot no one names). With none set, Default is in use, so there
+    is nothing to pick: the page's opening has cleared what a cut job left."""
     files = {**frames('b', 45), **frames('a', 3), **({BOOT_GIF: b'b\nwave.gif'} if marker else {})}
     start = Startup(fw, ['wave.gif'], dict(files))
     errno_at = fw.fn('fw___errno_location', C.POINTER(C.c_int))
@@ -1050,7 +1139,183 @@ def test_default_keeps_the_frames_while_boot_gif_still_names_them(fw, marker, er
         named = {**frames('b', 45), BOOT_GIF: b'b\nwave.gif'}
         assert start.files == named and start.toasts == ['Could not save startup animation'] and start.back == 0
     else:
-        assert start.files == {} and not start.toasts and start.back == 1
+        assert start.files == {} and not start.toasts and start.back == 0
+
+
+THUMB_ARGS = ['-vsync', 'passthrough', '-frames:v', '34', '-vf', 'select=not(mod(n\\,3)),scale=112:96', '-q:v', '3', '-f',
+              'image2', '-y', f'{SP_TMP}/s-%03d.jpg']
+FRAME_ARGS = ['-vsync', 'passthrough', '-frames:v', '100', '-vf', 'scale=224:192:flags=area', '-q:v', '4', '-f', 'image2',
+              '-y', f'{SP_TMP}/f-%03d.jpg']
+
+
+def ffmpeg(src, *rest):
+    return ['/usr/bin/ffmpeg', '-nostdin', '-v', 'quiet', '-f', 'gif', '-i', f'{GIF_DIR}/{src}', *rest]
+
+
+@pytest.mark.parametrize('gifs', [True, False])
+def test_startup_screen_is_displays_own_row_under_appearance(fw, gifs):
+    """Display's row, under Appearance, while there is a GIF to pick; Appearance no longer has it."""
+    start = Startup(fw, ['wave.gif'] if gifs else [])
+    ui = Ui(fw)
+    page = display(fw, ui)
+    want = ['stock_0', 'stock_1', 'Smart Awake', 'Night Shift', 'stock_2', 'Appearance', 'Cover Flow']
+    assert titles(page.view()) == (want[:6] + ['Startup Screen'] + want[6:] if gifs else want)
+    ui.click(button_of(page.view(), 'Appearance'))
+    assert 'Startup Screen' not in titles(page.view())
+
+
+def test_a_tiles_ffmpeg_makes_every_third_frame_small_as_it_comes(fw):
+    start = Startup(fw, ['a.gif'], {f'{GIF_DIR}/a.gif': gif()})
+    ui = Ui(fw)
+    start.page(ui)
+    start.pids = [0]  # the child
+    start.run('pg_poll')
+    assert start.argv == [ffmpeg('a.gif', *THUMB_ARGS)]
+    assert [c[1][0] for c in fw.calls('child_exit')] == [127]
+
+
+def test_the_grid_makes_each_tiles_picture_with_ffmpeg_one_at_a_time(fw):
+    """One ffmpeg at a time, in name order: every third frame, 112x96, as candidates; the largest (the frame with the
+    most in it, not a fade's black) becomes the tile's picture, kept in SP_TMP by name and size, and the rest go. None
+    for a GIF its tap would refuse (here one past 512 KB), and none again for one already made. A picture made takes
+    the tile's name's place."""
+    start = Startup(fw, ['b.gif', 'a.gif', 'huge.gif', 'c.gif'],
+                    {f'{GIF_DIR}/a.gif': gif(), f'{GIF_DIR}/b.gif': gif(), f'{GIF_DIR}/c.gif': gif(),
+                     f'{GIF_DIR}/huge.gif': bytes((512 << 10) + 1)})
+    ui = Ui(fw)
+    page = start.page(ui)
+    start.pids = [200]  # a.gif's
+    start.run('pg_poll')
+    start.files.update({f'{SP_TMP}/s-001.jpg': b'\0' * 300, f'{SP_TMP}/s-002.jpg': b'\0' * 5000,
+                        f'{SP_TMP}/s-003.jpg': b'\0' * 900})
+    start.ended[200] = 0  # a.gif's: b.gif's starts next, as 201
+    start.pids = [201]
+    assert start.run('pg_poll') == [8]
+    (thumb,) = [p for p in start.files if p.startswith(f'{SP_TMP}/t-')]
+    assert re.fullmatch(rf'{SP_TMP}/t-[0-9a-f]{{8}}\.jpg', thumb) and len(start.files[thumb]) == 5000
+    assert not any(p.startswith(f'{SP_TMP}/s-') for p in start.files)
+    tiles = start.tiles(page)
+    assert tiles[1][0] is None and tiles[2][0] == 'b.gif'  # a.gif's picture took its name's place
+    view = next(c for c in page.children if c.kind == 'scroll_view')
+    assert view.children[1].children[0].props['image'] == f'file://{thumb}'.encode()
+    start.ended[201] = 0  # b.gif's left no candidate: no picture, its name stays
+    start.pids = [202]
+    assert start.run('pg_poll') == [8] and start.tiles(page)[2][0] == 'b.gif'  # c.gif's: huge.gif is skipped
+    start.ended[202] = 0
+    assert start.run('pg_poll') == [0] and not start.pids  # all done: the poll stops
+    start.close()
+    start.pids = []
+    page = start.page(ui)  # opened again: a.gif's picture is shown at once, and not made again
+    forks = len(fw.calls('fw_fork'))
+    assert start.tiles(page)[1][0] is None and start.run('pg_poll') == [0]
+    assert len(fw.calls('fw_fork')) - forks == 2  # b.gif's and c.gif's tried again (no child to be had), a.gif's not
+
+
+def test_a_tile_opens_its_preview_looping_at_the_gifs_own_delays(fw):
+    """A GIF that fits: its frames made by ffmpeg (224x192, one a GIF frame), then shown in turn, each for its own
+    delay, each frame's bitmap let go as the next shows; its row puts it to use."""
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif(delays=(5, 10, 20))})
+    ui = Ui(fw)
+    page = start.page(ui)
+    ui.click(start.tile(page, 'wave.gif'))
+    start.pids = [0]
+    start.run('open_preview')
+    assert start.argv == [ffmpeg('wave.gif', *FRAME_ARGS)]
+    assert page.children[1].labels()[0].text == 'Preparing preview'
+    start.close()
+    page = start.page(ui)
+    start.preview(ui, page, 'wave.gif')  # the same through the fixture: its frames made, its preview shown
+    image = next(c for c in page.children if c.kind == 'image')
+    assert image.props['image'] == f'file://{SP_TMP}/f-001.jpg'.encode()
+    assert start.use_row(page).text == 'Use as Startup Screen' and page.children[0].text == 'wave.gif'
+    loop = start.address('animate')
+    assert [ms for fn, ms in start.ms if fn == loop] == [50]
+    unloaded = []
+    fw.mock('image_manager_unload_bitmap_by_name', lambda m, name, *_: unloaded.append(C.string_at(name).decode()))
+    start.run('animate'), start.run('animate'), start.run('animate')
+    assert [ms for fn, ms in start.ms if fn == loop] == [50, 100, 200, 50]
+    assert image.props['image'] == f'file://{SP_TMP}/f-001.jpg'.encode()  # round again
+    assert unloaded == [f'file://{SP_TMP}/f-00{k}.jpg' for k in (1, 2, 3)]
+
+
+def test_the_preview_plays_while_ffmpeg_still_makes_its_frames(fw):
+    """A frame is whole once ffmpeg has opened the next: the preview shows on the first, and the loop holds a frame not
+    yet whole, moving on once it is; with ffmpeg ended, the last is whole too and the loop comes round."""
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif(delays=(5, 5, 5))})
+    ui = Ui(fw)
+    page = start.page(ui)
+    ui.click(start.tile(page, 'wave.gif'))
+    start.pids = [500]
+    start.run('open_preview')
+    frame = lambda k: start.files.__setitem__(f'{SP_TMP}/f-{k:03d}.jpg', b'\xff\xd8')
+    frame(1)
+    assert start.run('pg_poll') == [8] and not any(c.kind == 'image' for c in page.children)  # 1 open, not whole
+    frame(2)
+    start.run('pg_poll')
+    image = next(c for c in page.children if c.kind == 'image')
+    shown = lambda: image.props['image'].decode()[-9:]
+    start.run('animate')
+    assert shown() == 'f-001.jpg'  # 2 isn't whole yet: held
+    frame(3)
+    start.run('pg_poll'), start.run('animate')
+    assert shown() == 'f-002.jpg'
+    start.run('animate')
+    assert shown() == 'f-002.jpg'  # 3 isn't whole while ffmpeg runs
+    start.ended[500] = 0
+    start.run('pg_poll'), start.run('animate')
+    assert shown() == 'f-003.jpg'
+    start.run('animate')
+    assert shown() == 'f-001.jpg'  # round again
+
+
+def test_the_one_in_use_previews_as_in_use_and_default_has_no_ffmpeg(fw):
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif(), BOOT_GIF: b'a\nwave.gif', **copied('a')})
+    ui = Ui(fw)
+    page = start.page(ui)
+    start.preview(ui, page, 'wave.gif')
+    assert start.use_row(page).text == 'In Use'
+    start.close()
+    page = start.page(ui)
+    start.preview(ui, page, 'Default')
+    assert start.use_row(page).text == 'Use as Startup Screen' and not any(c.kind == 'image' for c in page.children)
+    assert page.children[1].text == 'The Shanling logo, no animation'
+
+
+def test_return_goes_from_the_preview_to_the_grid_then_to_display(fw):
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif()})
+    ui = Ui(fw)
+    page = start.page(ui)
+    start.preview(ui, page, 'wave.gif')
+    (keyup,) = [(fn, ctx) for w, evt, fn, ctx in ui.handlers if w == page.addr and evt == O['EVT_KEY_UP']]
+    key = lambda: C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)(keyup[0])(keyup[1], C.addressof(event(0, O['KEY_RETURN'])))
+    assert key() == 11 and start.run('leave') == [0]
+    assert [n for n, _ in start.tiles(page)] == ['Default', 'wave.gif'] and start.back == 0
+    key()
+    start.run('leave')
+    assert start.back == 1
+
+
+def test_a_failed_preview_says_so_and_goes_back_to_the_grid(fw):
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif()})
+    ui = Ui(fw)
+    page = start.page(ui)
+    ui.click(start.tile(page, 'wave.gif'))
+    start.pids = [300]
+    start.run('open_preview')
+    start.ended[300] = 1 << 8
+    start.pids = []
+    start.run('pg_poll')
+    assert start.toasts == ['Could not preview startup animation'] and len(start.tiles(page)) == 2
+
+
+def test_closing_the_picker_kills_its_ffmpeg(fw):
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif()})
+    ui = Ui(fw)
+    page = start.page(ui)
+    start.pids = [400]
+    start.run('pg_poll')  # wave.gif's picture under way
+    start.close()
+    assert start.ended == {400: 9} and not start.run('pg_poll')
 
 
 def test_home_cycles_split_full_carousel(fw):
