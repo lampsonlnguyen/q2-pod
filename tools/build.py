@@ -295,11 +295,17 @@ MPRIS_LIBS = ['lib/libc-2.28.so', 'lib/libpthread-2.28.so', 'usr/lib/libdbus-1.s
 S90PLAY = 'etc/init.d/S90play'
 TAKEOVER_FLAG = '/tmp/q2pod-takeover'
 # Startup Screen's GIF (patch/startup_pick.c, docs/boot.md#startup-animation): BOOT_GIF names its slot, BOOT_GIF-a or
-# -b, whose JPEG frames BOOT_HOOK shows at BOOT_GIF_FPS; the whole run is killed past BOOT_GIF_FRAME_MS for each
-# frame in the slot plus BOOT_GIF_MARGIN_MS (12.5 s for 46 frames). The bound covers the frames at display_logo's cost,
-# which is 100 ms or more a frame, and the end of a frame that hangs.
-# ponytail: one bound for the whole run, not a kill per frame; a hung frame costs the rest of the bound
-BOOT_GIF, BOOT_GIF_FPS, BOOT_GIF_FRAME_MS, BOOT_GIF_MARGIN_MS = '/mnt/data/boot-gif', 15, 250, 1000
+# -b, whose JPEG frames BOOT_HOOK streams through one ffmpeg (BOOT_PLAY) at BOOT_GIF_FPS; the whole run is killed past
+# BOOT_GIF_FRAME_MS for each frame in the slot plus BOOT_GIF_MARGIN_MS (6.6 s for 46 frames). A frame is 67 ms at
+# 15 fps, so 100 ms leaves room for a slow decode; the margin is ffmpeg's start from a cold flash.
+# ponytail: 100 ms and 2 s are guesses until a Q2 times ffmpeg's start and a frame's decode at power-on
+BOOT_GIF, BOOT_GIF_FPS, BOOT_GIF_FRAME_MS, BOOT_GIF_MARGIN_MS = '/mnt/data/boot-gif', 15, 100, 2000
+# One process for the run, where 2.0.1 started display_logo for each frame (100 ms or more each, so about 10 fps).
+# -re paces the frames by -framerate's timestamps (fbdev has no pacing of its own); -threads 1, as the Q2 has one core
+# and a decoder thread a frame would only hold more frames; fbdev writes each frame into the page shown, in the
+# screen's own BGRA, which it checks against the driver's (an unsupported layout ends ffmpeg and the boot goes on).
+BOOT_PLAY = (f'/usr/bin/ffmpeg -nostdin -v quiet -threads 1 -re -framerate {BOOT_GIF_FPS} -f image2 '
+             f'-i {BOOT_GIF}-$s/%03d.jpg -pix_fmt bgra -f fbdev /dev/fb0')
 # An app in demo's place has no Wi-Fi (Rockbox can't use it) and the radio costs battery, so app() below stops it.
 # Nothing is saved or restored here: demo, which follows every app's exit, restarts Wi-Fi from WIFI in config.ini, which wifi_switch writes on
 # every toggle. That covers a forced reset during the app too, and writing the config here would lose the user's choice.
@@ -359,17 +365,16 @@ BOOT_HOOK = (b'    /release/bin/demo &\n', f'''    (
         t=$(cat /mnt/data/boot-target 2>/dev/null)
         case $t in q2pod|*[!a-z0-9-]*|'') t= ;; esac
         # Startup Screen's animation, with one built (BOOT_GIF): Play/Pause is read before it, as a hold at power-on
-        # can end while it plays. Each frame shows 1/BOOT_GIF_FPS s or as long as display_logo takes, and the whole run
-        # BOOT_GIF_FRAME_MS a frame ($# counts the slot's) plus BOOT_GIF_MARGIN_MS at most: past it the loop is stopped,
-        # its children killed by parent (its display_logo, or a fork not yet exec'd as one; S11's display_logo isn't one
-        # of them) and the boot goes on.
+        # can end while it plays. One ffmpeg (BOOT_PLAY) shows the frames at BOOT_GIF_FPS, the whole run
+        # BOOT_GIF_FRAME_MS a frame ($# counts the slot's) plus BOOT_GIF_MARGIN_MS at most: past it ffmpeg is killed by
+        # its own pid (S11's display_logo is left) and the boot goes on.
         [ -f {BOOT_GIF} ] && {{
             [ "$t" ] && /usr/bin/q2boot && t=
             read s < {BOOT_GIF}
             case $s in a|b)
                 set -- {BOOT_GIF}-$s/*.jpg
-                (for f; do usleep {1000000 // BOOT_GIF_FPS} & /usr/bin/display_logo $f; wait $!; done) & p=$!
-                (usleep $((($#*{BOOT_GIF_FRAME_MS}+{BOOT_GIF_MARGIN_MS})*1000)); kill -STOP $p 2>/dev/null && kill -9 $(pgrep -P $p); kill -9 $p) 2>/dev/null & w=$!
+                {BOOT_PLAY} & p=$!
+                (usleep $((($#*{BOOT_GIF_FRAME_MS}+{BOOT_GIF_MARGIN_MS})*1000)); kill -9 $p) 2>/dev/null & w=$!
                 wait $p
                 kill -9 $w 2>/dev/null ;;
             esac

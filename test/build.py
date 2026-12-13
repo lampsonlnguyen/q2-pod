@@ -17,20 +17,21 @@ print('Dev build tag checks passed.')
 def boot_check():
     """S90play's dual boot (build.py BOOT_HOOK) under the host sh, with stand-in programs."""
     import os, subprocess, tempfile, pathlib, shutil, time
-    from build import BOOT_HOOK, WHEEL_LOG_HOOK, LOG_HOOK, TAKEOVER_FLAG, WIFI_OFF, BOOT_GIF, BOOT_GIF_FPS, BOOT_GIF_FRAME_MS, BOOT_GIF_MARGIN_MS
+    from build import BOOT_HOOK, WHEEL_LOG_HOOK, LOG_HOOK, TAKEOVER_FLAG, WIFI_OFF, BOOT_GIF, BOOT_GIF_FPS, BOOT_GIF_FRAME_MS, BOOT_GIF_MARGIN_MS, BOOT_PLAY
     with tempfile.TemporaryDirectory(prefix='q2-boot-') as tmp:
         r = pathlib.Path(tmp)
         def host(hook):
             script = hook.decode().replace(' &\n', '\n')
-            for old in ('/mnt/', '/tmp/mmc_add', TAKEOVER_FLAG, '/usr/bin/q2boot', '/usr/bin/display_logo', '/usr/bin/q2mpris', '/tmp/q2-bt', '/release/bin/demo', '/proc/mounts', '/tmp/q2-demo.log',
+            for old in ('/mnt/', '/tmp/mmc_add', TAKEOVER_FLAG, '/usr/bin/q2boot', '/usr/bin/ffmpeg', '/dev/fb0', '/usr/bin/q2mpris', '/tmp/q2-bt', '/release/bin/demo', '/proc/mounts', '/tmp/q2-demo.log',
                         '/tmp/q2-scan-file', '/tmp/q2-scan.log', '/tmp/q2-art-file', '/tmp/q2-art.log', '/tmp/rtk_init_success', '/tmp/bt_startup'):
                 script = script.replace(old, f'{r}{old}')
             script = script.replace('usleep 200000\n', ':\n').replace('usleep 500000', ':')
-            # Startup Screen's animation (BOOT_GIF): a frame's pace is nothing here and the whole run's bound 0.1 s a frame plus
-            # 0.5 s. Its kill is the Q2's own, by parent pid: it reaches only the loop's children, so it runs here as it is.
+            # Startup Screen's animation (BOOT_GIF): one ffmpeg, its stand-in below, and the whole run's bound 0.1 s a frame
+            # plus 0.5 s here. Its kill is the Q2's own, by ffmpeg's pid, so it runs here as it is.
             bound = f'usleep $((($#*{BOOT_GIF_FRAME_MS}+{BOOT_GIF_MARGIN_MS})*1000));'
-            assert script.count(f'usleep {1000000 // BOOT_GIF_FPS} &') == script.count(bound) == 1
-            script = script.replace(f'usleep {1000000 // BOOT_GIF_FPS} &', ': &').replace(bound, bound.replace(f'*{BOOT_GIF_FRAME_MS}+{BOOT_GIF_MARGIN_MS})', '*100+500)'))
+            assert script.count(f'{BOOT_PLAY} & p=$!'.replace('/usr/bin/ffmpeg', f'{r}/usr/bin/ffmpeg').replace('/dev/fb0', f'{r}/dev/fb0').replace('/mnt/', f'{r}/mnt/')) == script.count(bound) == 1
+            for arg in ('-re', f'-framerate {BOOT_GIF_FPS}', '-threads 1', '-pix_fmt bgra', '-f fbdev'): assert f' {arg} ' in BOOT_PLAY, arg
+            script = script.replace(bound, bound.replace(f'*{BOOT_GIF_FRAME_MS}+{BOOT_GIF_MARGIN_MS})', '*100+500)'))
             assert script.count('echo 1 > /proc/sys/kernel/print-fatal-signals\n') == 1  # the PC's is left alone
             script = script.replace('/proc/sys/kernel/print-fatal-signals', f'{r}/fatal-signals')
             # demo's stderr file, and its cap's minute: one pass here while {r}/minute exists
@@ -150,11 +151,15 @@ def boot_check():
         assert order(True, True) == ['demo']                    # Play/Pause held
         target.write_text('q2pod'); assert order(False, True) == ['demo']; target.unlink()
         assert all(marker.exists() for marker in ready)  # no actual Rockbox execution: leave Bluetooth alone
-        # Startup Screen's animation (startup_pick.c): BOOT_GIF names a slot whose frames display_logo shows in order before
-        # Q2 Pod or Boot to's app. display_logo's stand-in logs each frame; on a frame that reads hang it hangs as sleep,
-        # a name that isn't display_logo, as the loop's fork has before its exec. With no BOOT_GIF nothing of it runs.
+        # Startup Screen's animation (startup_pick.c): BOOT_GIF names a slot whose frames one ffmpeg shows in order before
+        # Q2 Pod or Boot to's app. ffmpeg's stand-in reads the -i pattern's folder and logs each frame, in the image2
+        # demuxer's order, from 001 with none missing; on a frame that reads hang it hangs as sleep, under the same pid.
+        # It writes /dev/fb0 as given, so the stand-in checks the path is the one the hook names. With no BOOT_GIF nothing
+        # of it runs.
         mark, logo_pid = pathlib.Path(f'{r}{BOOT_GIF}'), r/'logo.pid'
-        exe('usr/bin/display_logo', f'echo logo:${{1##*/}} >> {r}/order; grep -q hang $1 && echo $$ > {logo_pid} && exec sleep 30; :')
+        exe('usr/bin/ffmpeg', f'for a; do [ "$prev" = -i ] && d=${{a%/*}}; prev=$a; done; [ "$a" = {r}/dev/fb0 ] || exit 9; '
+                              f'n=1; while f=$d/$(printf %03d $n).jpg; [ -f $f ]; do echo logo:${{f##*/}} >> {r}/order; '
+                              f'grep -q hang $f && echo $$ > {logo_pid} && exec sleep 30; n=$((n+1)); done')
         def frames(slot, *names):
             for d in ('a', 'b'): shutil.rmtree(f'{r}{BOOT_GIF}-{d}', ignore_errors=True)
             pathlib.Path(f'{r}{BOOT_GIF}-{slot}').mkdir()
@@ -173,8 +178,7 @@ def boot_check():
         for bad in ('c\nwave.gif', '../x\n', ''):                 # a slot BOOT_GIF can't name: nothing shown
             mark.write_text(bad); assert order(False, True, 1) == session
         # a frame that hangs: the whole run is killed at its bound (0.1 s a frame in the slot plus 0.5 s here) and the boot
-        # goes on, the frames after it unshown. Its process goes whatever its name, and a display_logo that isn't the loop's
-        # (S11's splash) stays. The bound grows with the frames: 3 of them are killed after 0.8 s, 12 after 1.7 s.
+        # goes on, the frames after it unshown. ffmpeg goes by its pid, and S11's display_logo stays. The bound grows with the frames: 3 of them are killed after 0.8 s, 12 after 1.7 s.
         mark.write_text('a\nwave.gif'); frames('a', '001.jpg', '002.jpg', '003.jpg')
         pathlib.Path(f'{r}{BOOT_GIF}-a/002.jpg').write_text('hang')
         (r/'splash').mkdir(); exe('splash/display_logo', 'sleep 30')
