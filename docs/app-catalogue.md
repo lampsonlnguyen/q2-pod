@@ -398,6 +398,11 @@ Install these from the App Store's **Games** tab. Open Artemis from **Streaming*
     <td>Scratch demons out of haunted records. Turn the wheel to pull the demon out, stop when the record turns red and press Centre when the demon growls. Starting the game stops your music. Removing it deletes your settings and best level from the card.</td>
     <td><a href="https://github.com/causeburn/q2-infernal#how-to-play">Guide</a></td>
   </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/lampsonlnguyen/q2-charade">Charades</a></b></td>
+    <td>Hold the Q2 to your forehead and guess the word from your friends’ clues before time runs out. Press Centre when you get it, or turn the wheel to pass. Pick from 84 decks, mix them or add your own, and play solo or in teams. Your music keeps playing. It starts as root only to open the screen and the speaker’s buzzer, then drops to the ordinary app user. Removing it deletes your scores, settings and own decks from the card.</td>
+    <td><a href="https://github.com/lampsonlnguyen/q2-charade#play">Guide</a></td>
+  </tr>
 </table>
 
 With [Devices](https://github.com/DiamondBond/q2-devices) from the Apps tab, a Bluetooth gamepad turns the wheel and presses the buttons. Games can also read the controller’s sticks, triggers and buttons directly.
